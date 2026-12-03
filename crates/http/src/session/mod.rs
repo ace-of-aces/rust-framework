@@ -164,9 +164,17 @@ impl Session {
     /// ```
     #[must_use]
     pub fn old<T: DeserializeOwned>(&self, path: &str) -> Option<T> {
-        let input = self.get::<Map<String, Value>>("_old_input")?;
+        // A form reads its old input one field at a time, so clone only the field's value, not the
+        // whole input, and release the lock before Deserialize can reenter the session...
+        let value = {
+            let store = self.store();
+            let Value::Object(input) = store.get("_old_input")? else {
+                return None;
+            };
+            crate::http::input::get(input, path)?.clone()
+        };
 
-        T::deserialize(crate::http::input::get(&input, path)?).ok()
+        T::deserialize(value).ok()
     }
 
     /// Whether the session has a non-null value for the key.
